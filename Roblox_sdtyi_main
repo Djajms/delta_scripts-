@@ -1,0 +1,217 @@
+-- ================================================================
+-- STEAL A BRAINROT - АВТО-ВВОД КОДА (ПОШАГОВЫЙ)
+-- 1 баннер → сразу в 1 поле | 2 баннер → во 2 поле | 3 баннер → в 3 поле → активация
+-- ================================================================
+
+local lp = game:GetService("Players").LocalPlayer
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+-- ================================================================
+-- 1. КНОПКА
+-- ================================================================
+local sg = Instance.new("ScreenGui")
+sg.Name = "CodeAuto"
+sg.Parent = lp.PlayerGui
+sg.ResetOnSpawn = false
+
+local btn = Instance.new("TextButton")
+btn.Size = UDim2.new(0, 50, 0, 50)
+btn.Position = UDim2.new(0.02, 0, 0.5, -25)
+btn.BackgroundColor3 = Color3.fromRGB(255, 200, 50)
+btn.Text = "📜"
+btn.TextColor3 = Color3.fromRGB(0,0,0)
+btn.Font = Enum.Font.GothamBold
+btn.TextSize = 24
+btn.Parent = sg
+btn.BorderSizePixel = 0
+local c = Instance.new("UICorner")
+c.CornerRadius = UDim.new(1, 0)
+c.Parent = btn
+
+local status = Instance.new("TextLabel")
+status.Size = UDim2.new(0, 150, 0, 25)
+status.Position = UDim2.new(0.02, 0, 0.45, -10)
+status.BackgroundTransparency = 1
+status.Text = "Готов"
+status.TextColor3 = Color3.fromRGB(255,255,255)
+status.TextScaled = true
+status.Font = Enum.Font.Gotham
+status.Parent = sg
+
+-- ================================================================
+-- 2. ПОИСК ОКНА ВВОДА (поля и кнопка)
+-- ================================================================
+local function findCodeUI()
+    local boxes, confirmBtn = {}, nil
+    for _, obj in ipairs(lp.PlayerGui:GetDescendants()) do
+        if obj:IsA("TextBox") and obj.Visible then
+            table.insert(boxes, obj)
+        end
+        if obj:IsA("TextButton") and obj.Visible then
+            local txt = obj.Text:lower()
+            if txt:find("подтвердить") or txt:find("активировать") or txt:find("ок") or txt:find("ввести") then
+                confirmBtn = obj
+            end
+        end
+    end
+    return boxes, confirmBtn
+end
+
+-- ================================================================
+-- 3. ФИЛЬТР: ТОЛЬКО ВЕРХНИЕ БАННЕРЫ
+-- ================================================================
+local function isTopBanner(obj, text)
+    if not obj or not obj:IsA("TextLabel") then return false end
+    if not obj.Visible then return false end
+    if not text or text == "" then return false end
+    
+    local screenHeight = workspace.CurrentCamera.ViewportSize.Y
+    local absolutePos = obj.AbsolutePosition
+    if absolutePos.Y > screenHeight * 0.4 then
+        return false
+    end
+    
+    return true
+end
+
+-- ================================================================
+-- 4. ОСНОВНАЯ ЛОГИКА (пошаговый ввод)
+-- ================================================================
+local captureActive = false
+local capturedCount = 0
+local connections = {}
+local initialTexts = {}
+local currentBoxes = {}
+
+local function stopCapture()
+    captureActive = false
+    for _, c in ipairs(connections) do c:Disconnect() end
+    connections = {}
+    initialTexts = {}
+    capturedCount = 0
+    btn.Text = "📜"
+    btn.BackgroundColor3 = Color3.fromRGB(255,200,50)
+    status.Text = "Готов"
+end
+
+local function onBanner(text, obj)
+    if not captureActive then return end
+    if capturedCount >= 3 then return end
+    
+    if not isTopBanner(obj, text) then return end
+    if initialTexts[obj] == text then return end
+    initialTexts[obj] = text
+
+    -- Находим поля и кнопку
+    local boxes, confirmBtn = findCodeUI()
+    if #boxes == 0 then
+        status.Text = "❌ Нет полей ввода"
+        return
+    end
+
+    -- Вставляем в следующее поле
+    local boxIndex = capturedCount + 1
+    if boxIndex <= #boxes then
+        boxes[boxIndex].Text = text
+        capturedCount = capturedCount + 1
+        status.Text = "Вставлено " .. capturedCount .. "/3"
+        print("[BANNER]", capturedCount, ":", text)
+    end
+
+    -- Если вставили 3 части — активируем
+    if capturedCount >= 3 then
+        stopCapture()
+        status.Text = "3 части вставлены! Активация..."
+
+        task.wait(0.01)
+
+        if confirmBtn then
+            confirmBtn:Click()
+            status.Text = "✅ Активировано"
+        else
+            local found = false
+            for _, ev in ipairs(ReplicatedStorage:GetDescendants()) do
+                if ev:IsA("RemoteEvent") and (ev.Name:lower():find("code") or ev.Name:lower():find("redeem")) then
+                    ev:FireServer(table.concat(capturedParts, ""))
+                    found = true
+                    status.Text = "✅ Отправлено"
+                    break
+                end
+            end
+            if not found then
+                status.Text = "❌ Кнопка не найдена"
+            end
+        end
+    end
+end
+
+local function startCapture()
+    if captureActive then
+        stopCapture()
+        return
+    end
+
+    capturedCount = 0
+    initialTexts = {}
+
+    -- Запоминаем верхние тексты
+    for _, obj in ipairs(lp.PlayerGui:GetDescendants()) do
+        if obj:IsA("TextLabel") and obj.Visible and obj.Text ~= "" then
+            local screenHeight = workspace.CurrentCamera.ViewportSize.Y
+            if obj.AbsolutePosition.Y < screenHeight * 0.4 then
+                initialTexts[obj] = obj.Text
+            end
+        end
+    end
+
+    status.Text = "Жду 1-й баннер..."
+    captureActive = true
+    btn.Text = "⏹"
+    btn.BackgroundColor3 = Color3.fromRGB(200,0,0)
+
+    local function listenGui(gui)
+        local function addListener(obj)
+            if obj:IsA("TextLabel") and obj.Visible then
+                local conn = obj:GetPropertyChangedSignal("Text"):Connect(function()
+                    if captureActive and obj.Visible and obj.Text ~= "" then
+                        onBanner(obj.Text, obj)
+                    end
+                end)
+                table.insert(connections, conn)
+            end
+        end
+
+        for _, obj in ipairs(gui:GetDescendants()) do
+            addListener(obj)
+        end
+
+        local conn = gui.DescendantAdded:Connect(function(child)
+            task.wait(0.05)
+            if captureActive then
+                addListener(child)
+                if child:IsA("TextLabel") and child.Visible and child.Text ~= "" then
+                    local c = child:GetPropertyChangedSignal("Text"):Connect(function()
+                        if captureActive and child.Visible and child.Text ~= "" then
+                            onBanner(child.Text, child)
+                        end
+                    end)
+                    table.insert(connections, c)
+                end
+            end
+        end)
+        table.insert(connections, conn)
+    end
+
+    listenGui(lp.PlayerGui)
+
+    task.delay(30, function()
+        if captureActive then
+            stopCapture()
+            status.Text = "⏰ Таймаут"
+        end
+    end)
+end
+
+btn.MouseButton1Click:Connect(startCapture)
+
+print("[AUTO CODE] Пошаговый ввод: 1 баннер → 1 поле, 2 → 2 поле, 3 → 3 поле → активация")
